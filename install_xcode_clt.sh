@@ -32,31 +32,6 @@
 #
 # Author:  SudoSunshine (https://github.com/SudoSunshine)
 # Created: 2026-04-26
-#
-# CHANGELOG (condensed; full detail in version control)
-#   1.5.0  Verification is read-only: CLT is tested with
-#          DEVELOPER_DIR="$CLT_PATH" and clang must execute, so a
-#          selected full Xcode is no longer switched to CLT and can no
-#          longer satisfy the check. xcode-select is switched only when
-#          the selection is unusable, and a failed switch now fails.
-#          Signal traps exit (129/130/143) instead of resuming.
-#          Force reinstall moves the old CLT aside (restored on failure)
-#          instead of xcode-select --reset, so a no-op install fails.
-#          Root check. RESULT lines on every exit. softwareupdate -l
-#          output logged when no label is found. Stable labels
-#          preferred over beta. Parameter trim no longer uses xargs.
-#          MIGRATION (from 1.3.x and earlier): $4=false used to mean
-#          "install if missing, don't force"; it now means do nothing.
-#   1.4.0  PARAMETER LAYOUT CHANGED. Added $4 Install (default true) and
-#          moved Force reinstall to $5 (was $4). Force now implies
-#          Install, so $5=true alone forces a reinstall. Re-map any
-#          existing policy that set $4=true to force.
-#   1.3.0  Fixed CLT label extraction on macOS 26 (POSIX [[:space:]],
-#          strips optional "Label:"). parse_bool_param returns instead
-#          of exiting in a subshell. Hoisted CLT_VERIFY_SLEEP.
-#   1.2.0  Added log_clt_version (reads the pkgutil CLT receipt).
-#   1.1.0  Cleanup trap for the softwareupdate flag file; central fail().
-#   1.0.0  Extracted CLT logic into a standalone policy; added force.
 # ============================================================
 
 set -o pipefail
