@@ -1,4 +1,4 @@
-# install xcode clt
+# Install Ccode CLT
 
 ![Shell](https://img.shields.io/badge/shell-bash-yellow.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
