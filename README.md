@@ -1,10 +1,10 @@
-# Install Ccode CLT
+# Install Xcode CLT
 
-![Shell](https://img.shields.io/badge/shell-bash-yellow.svg)
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Version](https://img.shields.io/badge/version-1.5.0-green.svg)
-![Jamf Pro](https://img.shields.io/badge/Jamf%20Pro-11.0+-orange.svg)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Shell](https://img.shields.io/badge/shell-bash-yellow.svg)
 ![macOS](https://img.shields.io/badge/macOS-13.0+-blue.svg)
+![Jamf Pro](https://img.shields.io/badge/Jamf%20Pro-10.32+-orange.svg)
 
 Silently installs the Xcode Command Line Tools (CLT) from a Jamf Pro policy. No user prompt and no logged-in user needed.
 
