@@ -1,57 +1,51 @@
 #!/bin/bash
-# ============================================================
+#
 # install_xcode_clt.sh
-# Version: 1.5.0
 #
-# Installs the Xcode Command Line Tools (CLT) on macOS via
-# Jamf Pro. Does NOT install full Xcode. Runs as root from a
-# Jamf Pro policy, or standalone in Terminal with sudo. No
-# logged-in user required, so it is safe during Automated
-# Device Enrollment.
+# Author:   Ellie Romero (https://github.com/SudoSunshine)
+# Version:  1.5.0
+# Updated:  2026-12-21
+# Created:  2026-04-26
 #
-# Never switches a working full-Xcode selection to CLT. CLT is
-# verified on its own (DEVELOPER_DIR), so a Mac with Xcode
-# selected keeps it; xcode-select is only pointed at CLT when
-# the current selection is empty or has no usable clang.
+# Installs the Xcode Command Line Tools (CLT) on macOS. Does not install full Xcode.
+# Runs as root from a Jamf Pro policy, or standalone in Terminal with sudo. No
+# logged-in user is needed, so it is safe during Automated Device Enrollment.
 #
-# JAMF PRO PARAMETERS
-#   $4  Install Xcode CLT  (true/false, default true)
-#         Install/verify CLT. Blank = true.
-#   $5  Force reinstall    (true/false, default false)
-#         Reinstall even if CLT already verifies. The existing CLT
-#         is moved aside first and restored if the reinstall fails.
-#         Implies Install, so $5=true alone is enough (no need to set $4).
+# Never switches a working full-Xcode selection to CLT. CLT is verified on its own
+# (DEVELOPER_DIR), so a Mac with Xcode selected keeps it. xcode-select is only
+# pointed at CLT when the current selection is empty or has no usable clang.
+#
+# Run:      Jamf Pro policy (script payload), or: sudo ./install_xcode_clt.sh
+# Requires: macOS, internet access to Apple's software update catalog, run as root
+#
+# Parameters (Jamf Pro script payload):
+#   $4  Install Xcode CLT   true/false, default true (blank = true).
+#                           Installs or verifies CLT.
+#   $5  Force reinstall     true/false, default false.
+#                           Reinstalls even if CLT verifies. The existing CLT is moved
+#                           aside first and restored if the reinstall fails. Implies
+#                           $4, so $5=true alone is enough.
 #   Accepted values: true, false, yes, no, 1, 0.
-#   Install false + Force false = nothing to do (exit 0).
+#   $4 false and $5 false = nothing to do (exit 0).
 #
-# EXIT CODES
-#   0    CLT present and verified (installed now or already there), or
-#        nothing requested ($4 false, $5 false)
+# Exit codes:
+#   0    CLT present and verified (installed now or already there), or nothing requested
 #   1    Install failed, catalog lookup failed, bad parameter, or not root
 #   129  HUP, 130 INT, 143 TERM (interrupted; previous CLT restored if forcing)
-#
-# Author:  SudoSunshine (https://github.com/SudoSunshine)
-# Created: 2026-04-26
-# ============================================================
+################################################################################
 
+# ============================================================================
+# 1. Settings
+# ============================================================================
 set -o pipefail
 
-# ------------------------------------------------------------
-# SCRIPT IDENTITY
-# ------------------------------------------------------------
 SCRIPT_NAME="install_xcode_clt.sh"
 SCRIPT_VERSION="1.5.0"
 
-# ------------------------------------------------------------
-# CONFIGURABLE VALUES  (safe to edit if your setup differs)
-# ------------------------------------------------------------
 # Seconds to wait after install before verifying xcrun. Raise on slow
 # hardware / VMs if verify races the tools-path registration.
 CLT_VERIFY_SLEEP=2
 
-# ------------------------------------------------------------
-# SYSTEM PATHS / CONSTANTS  (fixed by macOS / Apple; change with care)
-# ------------------------------------------------------------
 CLT_PATH="/Library/Developer/CommandLineTools"
 # Where force reinstall parks the existing CLT until the new one verifies.
 CLT_BACKUP_PATH="/Library/Developer/CommandLineTools.install_xcode_clt-backup"
@@ -61,33 +55,23 @@ CLT_FLAG_FILE="/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress"
 # the command-line tools" doc. Read via pkgutil for audit logging.
 CLT_RECEIPT_ID="com.apple.pkg.CLTools_Executables"
 
-# ------------------------------------------------------------
-# RUNTIME STATE  (set during execution; do not edit)
-# ------------------------------------------------------------
 CLEANUP_DONE=false
 CLT_BACKUP_MADE=false
 
-# ------------------------------------------------------------
-# JAMF PRO PARAMETERS
-# ------------------------------------------------------------
 PARAM_INSTALL_CLT="${4}"
 PARAM_FORCE_REINSTALL="${5}"
 
-# ------------------------------------------------------------
-# 1. Logging helper
-# ------------------------------------------------------------
+# ============================================================================
+# 2. Helpers
+# ============================================================================
+# 2.1 log: print a message with the script name in front. Args: message.
 log() {
     echo "[${SCRIPT_NAME}] $1"
 }
 
-# ------------------------------------------------------------
-# 1a. Cleanup (wired to the EXIT trap below)
-#     Removes the softwareupdate on-demand flag file on any exit path,
-#     and puts back the CLT that force reinstall moved aside if the run
-#     ends before the new CLT verified. Guard prevents a double run.
-# ------------------------------------------------------------
-# cleanup is invoked via the trap, so shellcheck flags it as unreachable.
-# SC2317 on 0.9.0/0.10.0, SC2329 on 0.11.0+. Disable both.
+# 2.2 cleanup: restore the previous CLT if a force reinstall did not finish. Runs on every exit.
+# Also removes the softwareupdate flag file. The guard stops a second run.
+# Set up as the EXIT trap below. shellcheck flags it as unreachable, so its directive is kept.
 # shellcheck disable=SC2317,SC2329
 cleanup() {
     [[ "$CLEANUP_DONE" == "true" ]] && return
@@ -112,10 +96,8 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# ------------------------------------------------------------
-# 1b. Fail: log a final failure line(s) and exit 1. The cleanup trap
-#     still runs on exit. Usage: fail "line 1" ["line 2" ...]
-# ------------------------------------------------------------
+# 2.3 fail: log the failure lines and exit 1. The cleanup trap still runs on exit.
+# Args: one or more message lines.
 fail() {
     local line
     for line in "$@"; do
@@ -125,12 +107,10 @@ fail() {
     exit 1
 }
 
-# ------------------------------------------------------------
-# 2. Parse a Jamf boolean parameter -> "true"/"false" on stdout.
-#    Blank returns the default. Unrecognized input logs to STDERR and
-#    returns 1 (NOT exit): called as $(...), so an exit would only kill
-#    the subshell. Caller appends '|| fail ...'.
-# ------------------------------------------------------------
+# 2.4 parse_bool_param: turn a Jamf boolean parameter into true or false on stdout. Blank returns
+#     the default.
+# Args: value, parameter name, default. Unrecognized input logs to stderr and returns 1
+# (not exit): it is called inside $(...), so the caller adds '|| fail'.
 parse_bool_param() {
     local raw="$1"
     local name="$2"
@@ -162,35 +142,25 @@ parse_bool_param() {
     esac
 }
 
-# ------------------------------------------------------------
-# 3. Verify the CLT itself. Read-only: changes nothing on the Mac.
-#    DEVELOPER_DIR points xcrun at the CLT for this one call, so the
-#    check passes or fails on the CLT whatever xcode-select has
-#    selected, and clang must actually execute (a resolvable path is
-#    not enough after a macOS upgrade breaks the toolchain).
-# ------------------------------------------------------------
+# 2.5 verify_clt: return 0 if the CLT works. Read-only. Checks the folder, then runs clang from the
+#     CLT.
+# Uses DEVELOPER_DIR, so the result does not depend on xcode-select.
 verify_clt() {
     [[ -d "$CLT_PATH" ]] || return 1
     DEVELOPER_DIR="$CLT_PATH" xcrun --no-cache clang --version &>/dev/null
 }
 
-# ------------------------------------------------------------
-# 3a. Is the active developer dir usable? Resolves clang through the
-#     current selection without executing it: running a full Xcode's
-#     clang as root can stop on an unaccepted Xcode licence, which
-#     would wrongly mark a working Xcode as broken.
-# ------------------------------------------------------------
+# 2.6 active_dir_usable: return 0 if the currently selected developer directory resolves a clang.
+# Does not run clang: a full Xcode's clang can stop on an unaccepted licence as root.
 active_dir_usable() {
     local clang
     clang=$(env -u DEVELOPER_DIR xcrun --no-cache --find clang 2>/dev/null) || return 1
     [[ -n "$clang" && -x "$clang" ]]
 }
 
-# ------------------------------------------------------------
-# 3b. Make sure something usable is selected. Keeps a working
-#     selection (full Xcode or CLT) and only switches to CLT when
-#     nothing usable is selected. Returns 1 if that switch fails.
-# ------------------------------------------------------------
+# 2.7 ensure_active_dir: keep a working developer directory selected. Switches to CLT only if
+#     nothing usable is selected.
+# Returns 1 if the switch fails.
 ensure_active_dir() {
     local active
     active=$(xcode-select -p 2>/dev/null)
@@ -210,10 +180,8 @@ ensure_active_dir() {
     log "Active developer dir: $(xcode-select -p 2>/dev/null)"
 }
 
-# ------------------------------------------------------------
-# 3c. Log the installed CLT package version from the pkgutil receipt.
-#     Informational only; never fails the run.
-# ------------------------------------------------------------
+# 2.8 log_clt_version: log the installed CLT version from its pkgutil receipt. Informational only;
+#     never fails.
 log_clt_version() {
     local version
     version=$(pkgutil --pkg-info="$CLT_RECEIPT_ID" 2>/dev/null \
@@ -227,13 +195,9 @@ log_clt_version() {
     fi
 }
 
-# ------------------------------------------------------------
-# 3d. Force reinstall: move the existing CLT aside so softwareupdate
-#     sees it as missing, and so an install that does nothing fails
-#     verification instead of passing on the old copy. cleanup()
-#     restores it unless the new CLT verifies. Only clears an old
-#     backup when a live CLT exists, so one copy is always kept.
-# ------------------------------------------------------------
+# 2.9 move_clt_aside: move the existing CLT aside for a force reinstall, so a reinstall that does
+#     nothing fails verification.
+# cleanup restores it unless the new CLT verifies. Exits the run if the move fails.
 move_clt_aside() {
     if [[ ! -d "$CLT_PATH" ]]; then
         log "No existing CLT at $CLT_PATH to move aside."
@@ -247,6 +211,7 @@ move_clt_aside() {
     CLT_BACKUP_MADE=true
 }
 
+# 2.10 discard_clt_backup: delete the backup of the previous CLT once the new one has verified.
 discard_clt_backup() {
     [[ "$CLT_BACKUP_MADE" == "true" ]] || return 0
     CLT_BACKUP_MADE=false
@@ -254,14 +219,9 @@ discard_clt_backup() {
     log "Removed the previous CLT backup."
 }
 
-# ------------------------------------------------------------
-# 4. Install the CLT via softwareupdate (headless path for Jamf; the
-#    interactive xcode-select --install is not used). Extracts the
-#    package label from the softwareupdate catalog (both the macOS 26
-#    "Label:" form and the older asterisk form) and picks the highest
-#    stable release, falling back to a beta only if nothing else is
-#    listed.
-# ------------------------------------------------------------
+# 2.11 install_clt: install the CLT with softwareupdate, without user interaction. Exits 1 if no CLT
+#     package is listed.
+# Picks the newest stable package from the catalog and uses a beta only if nothing else is listed.
 install_clt() {
     log "Triggering silent CLT install via softwareupdate..."
 
@@ -309,9 +269,10 @@ install_clt() {
     sleep "$CLT_VERIFY_SLEEP"
 }
 
-# ------------------------------------------------------------
-# MAIN
-# ------------------------------------------------------------
+# ============================================================================
+# 3. Main
+# ============================================================================
+# 3.1 main: run the install, verify and select steps in order, then exit with the result.
 main() {
     log "Starting. Version $SCRIPT_VERSION"
 
